@@ -1,170 +1,72 @@
-# 마이크로컨트롤러응용 (2026) — VS Code 개발환경
+# 초음파 레이더 관제탑 (Ultrasonic Radar Tower)
 
-Arduino IDE 대신 **VS Code + PlatformIO** 로 실습합니다.
-Windows 와 macOS 가 **완전히 동일한 컴파일러·코어 버전**을 쓰도록 구성되어 있습니다.
+마이크로컨트롤러응용 기말 프로젝트 · Arduino Uno + VS Code / PlatformIO
 
-| 항목 | 내용 |
+서보가 초음파 센서를 0~180° 왕복시키며 주변을 스캔하는 탁상형 레이더 관제탑입니다.
+PC 관제 화면에 실시간 레이더 지도가 그려지고, 감시 반경 안에 물체가 들어오면 경계 단계에 따라
+부저 · 경광등 모터 · 항공 장애등(릴레이) · LED · NeoPixel 링이 반응합니다.
+DHT22 온도로 음속을 보정해 거리를 더 정확하게 잽니다.
+
+| 정면 | 위에서 |
 |---|---|
-| 대상 보드 | Arduino Uno R3 (ATmega328P, 16 MHz) |
-| 편집기 | Visual Studio Code |
-| 빌드 시스템 | PlatformIO Core (VS Code 확장에 내장) |
-| 툴체인 | avr-gcc 5.4.0 계열 (`platformio.ini` 에 버전 고정) |
-| 지원 OS | Windows 10/11, macOS 12 이상 (Intel / Apple Silicon 모두) |
+| ![정면 동작](docs/media/tower_front.gif) | ![위에서 본 동작](docs/media/tower_top.gif) |
 
----
+![PC 관제 콘솔](docs/images/console.png)
 
-## 1. 빠른 시작 (약 15분)
+![블록 다이어그램](docs/images/block_diagram.png)
 
-### 준비물
-- 인터넷 연결 (최초 1회 약 400 MB 다운로드)
-- **여유 디스크 공간 2 GB 이상**
-- Arduino Uno 보드 + **데이터 전송용** USB-B 케이블
-  - 충전 전용 케이블은 인식되지 않습니다. 이게 실습 중 1번 문제입니다.
+## 주요 기능
 
-### 1단계 — 저장소 내려받기
+| 기능 | 내용 |
+|---|---|
+| 레이더 스캔 | 서보 0~180°를 5°씩 왕복하며 각도마다 HC-SR04로 거리 측정 |
+| 음속 온도 보정 | c = 331.5 + 0.6 × 온도 [m/s] (DHT22) |
+| 경계 단계 | 0 안전 / 1 주의 (감시 반경 안) / 2 경보 (반경 절반 안) |
+| 경보 출력 | 부저(가까울수록 빠르게), N20 경광등(단계별 PWM), LED 3개, 릴레이 장애등 |
+| 방향 표시 | 수평으로 놓인 NeoPixel 링이 물체 방향을 빨갛게, 뒤쪽 7칸은 거리 게이지 |
+| 주야 모드 | 조도센서로 밤 판단 → 감시 반경 1.5배, 장애등 켬 |
+| PC 관제 | 레이더 지도, 원격 제어, 침입 기록(CSV), 오류 시험 (Web Serial) |
 
-```bash
-git clone https://github.com/PGH0621/mc2026.git
-cd mc2026
-```
+## 사용 기술
 
-> **Windows 주의**: 바탕화면·문서 폴더는 OneDrive 동기화 대상인 경우가 많습니다.
-> 동기화 중 파일이 잠겨 빌드가 실패할 수 있으니 `C:\dev\mc2026` 같은 곳을 권장합니다.
-> 경로에 한글이나 공백이 있어도 빌드에는 문제가 없습니다.
+| 기술 | 사용 위치 |
+|---|---|
+| 외부 인터럽트 | SW1(D2, INT0) 경계 켜기/끄기, SW2(D3, INT1) 경보음 끄기 |
+| 타이머 | Timer2 CTC 인터럽트로 부저 음 생성, Timer1 서보 |
+| PWM | TB6612 PWMA(D5)로 경광등 모터 속도, 서보 펄스 |
+| ADC | 가변저항(A0) 감시 반경, 조도센서(A1) 주야 판단 |
+| UART | 9600 8N1, `$이름,값*체크섬` 형식의 자체 프로토콜, 양방향 |
 
-### 2단계 — 설치 스크립트 실행
-
-OS에 맞는 것 **하나만** 실행합니다.
-
-**Windows** (PowerShell)
-```bash
-powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
-```
-
-**macOS** (터미널)
-```bash
-bash scripts/setup-macos.sh
-```
-
-스크립트는 VS Code / Git / PlatformIO 확장을 설치하며, **아무것도 지우지 않습니다.**
-이미 설치된 항목은 건너뜁니다.
-
-### 3단계 — VS Code 로 폴더 열고 점검
-
-1. VS Code 를 완전히 종료했다가, **이 폴더(`mc2026`)를 폴더째로** 엽니다.
-   - 파일 하나만 여는 게 아니라 `File > Open Folder` 로 폴더를 열어야 합니다.
-2. 우측 하단에 "PlatformIO Core 설치 중" 알림이 뜹니다. **끝날 때까지 기다립니다** (최초 5~10분).
-3. 설치가 끝나면 점검 스크립트를 실행합니다.
-
-**Windows**
-```bash
-powershell -ExecutionPolicy Bypass -File .\scripts\doctor.ps1
-```
-
-**macOS**
-```bash
-bash scripts/doctor.sh
-```
-
-마지막 줄에 `점검 통과` 가 나오면 준비 완료입니다.
-
-상세 절차와 스크린샷 수준의 안내는 OS별 문서를 보세요.
-- Windows → [docs/SETUP-Windows.md](docs/SETUP-Windows.md)
-- macOS → [docs/SETUP-macOS.md](docs/SETUP-macOS.md)
-
----
-
-## 2. 빌드 / 업로드 / 시리얼 모니터
-
-**두 OS의 조작 방법은 완전히 같습니다.** VS Code 맨 아래 파란 상태 표시줄을 쓰세요.
-
-| 아이콘 | 이름 | 하는 일 |
-|---|---|---|
-| ✓ (체크) | Build | 컴파일만 함. 보드 없어도 됨 |
-| → (오른쪽 화살표) | Upload | 컴파일 + 보드에 쓰기 |
-| 🗑 (휴지통) | Clean | 빌드 캐시 삭제. 이상할 때 |
-| 🔌 (플러그) | Serial Monitor | 시리얼 출력 보기 (종료: `Ctrl + C`) |
-
-아이콘 위에 마우스를 올리면 이름이 뜹니다.
-헷갈리면 **명령 팔레트**가 가장 확실합니다.
-
-- Windows: `Ctrl + Shift + P` → `PlatformIO: Upload`
-- macOS: `Cmd + Shift + P` → `PlatformIO: Upload`
-
-> 단축키(`Ctrl+Alt+B` 등)도 있지만 OS·버전에 따라 다를 수 있으니,
-> 수업에서는 **상태 표시줄 아이콘**을 기준으로 설명합니다.
-
-### 첫 동작 확인
-
-`src/main.cpp` 는 **빈 뼈대**입니다. 그대로 업로드하면 빌드와 업로드는 성공하지만
-보드에서는 아무 일도 일어나지 않습니다. **정상입니다.**
-
-동작까지 확인하려면 `examples/00_env_check.cpp` 의 내용을 `src/main.cpp` 에
-덮어쓰고 업로드하세요. 다음 세 가지가 모두 되어야 합니다.
-
-1. `L` LED 가 1초 주기로 점멸 → 업로드 성공
-2. 시리얼 모니터에 `[tick N] uptime = N s` 출력 → 수신 정상
-3. 모니터에 글자 입력 + Enter → 그대로 되돌아옴 → 송신 정상
-
-확인이 끝나면 `src/main.cpp` 를 다시 비우고 실습 코드를 작성합니다.
-
----
-
-## 3. 폴더 구조
+## 폴더 구조
 
 ```
-mc2026/
-├── platformio.ini      ← 툴체인 버전이 고정된 핵심 파일. 함부로 고치지 말 것
-├── src/                ← 실습 코드를 작성하는 곳. 여기만 컴파일됨
-│   └── main.cpp        ← setup()/loop() 은 src 전체에 딱 한 벌만
-├── examples/           ← 참고용 예제. 컴파일되지 않음
-├── include/            ← 공용 헤더(.h)
-├── lib/                ← 직접 만든 라이브러리
-├── .vscode/            ← 편집기 설정 (팀 공용, 커밋됨)
-├── scripts/            ← 설치·점검 스크립트
-├── docs/               ← 설치 안내 / 문제 해결
-└── .pio/               ← 빌드 산출물. 자동 생성되며 git 에 올라가지 않음
+platformio.ini        수업 제공 설정 (수정하지 않음)
+include/config.h      핀 배치와 모든 설정값
+src/main.cpp          setup/loop, 인터럽트, 명령 처리, 경보 출력
+src/link.cpp          UART 패킷 수신 FSM, 체크섬, ACK/NAK
+src/radar.cpp         서보 스캔 FSM, 초음파 거리 측정
+src/threat.cpp        각도별 거리 지도, 경계 단계 판정
+src/display.cpp       NeoPixel 링, LED 표시
+src/buzzer.cpp        Timer2 부저
+src/env.cpp           DHT22, 조도센서
+src/store.cpp         EEPROM 설정, 침입 기록
+pc/radar_console.html PC 레이더 관제 콘솔 (Chrome / Edge)
+docs/protocol.md      UART 프로토콜 명세서
+docs/PROJECT.md       회로, 전원, 부품, 코드 구조, 사용 설명서
+hardware/             3D 프린팅 STL 5개와 생성 스크립트
 ```
 
----
+## 실행 방법
 
-## 4. 라이브러리 추가하는 법
+1. VS Code + PlatformIO로 이 폴더를 열고 **Upload** 합니다. (라이브러리는 자동 설치)
+2. `pc/radar_console.html`을 **Chrome 또는 Edge**로 엽니다.
+3. **[연결]** → 보드 포트 선택. 보드 없이 보려면 **[보드 없이 시험]**.
+4. 보드의 SW1로 경계를 켜고, 가변저항으로 감시 반경(20~200cm)을 맞춥니다.
 
-라이브러리를 **폴더에 복사하지 마세요.** `platformio.ini` 의 `lib_deps` 에
-**버전까지** 적으면 두 OS가 같은 버전을 자동으로 내려받습니다.
+> VS Code 시리얼 모니터와 콘솔은 같은 포트를 동시에 쓸 수 없습니다.
 
-```ini
-[env:uno]
-board = uno
-lib_deps =
-	adafruit/Adafruit SSD1306@2.5.13
-	paulstoffregen/OneWire@2.3.8
-```
+## 문서
 
-라이브러리 이름은 <https://registry.platformio.org/> 에서 검색합니다.
-버전 번호(`@2.5.13`)를 빼면 학생마다 다른 버전이 깔려 "제 PC에선 되는데요" 상황이 생깁니다.
-
----
-
-## 5. 왜 Arduino IDE 가 아니라 PlatformIO 인가
-
-| | Arduino IDE | PlatformIO |
-|---|---|---|
-| 버전 고정 | 각자 설치한 버전 사용 | `platformio.ini` 로 프로젝트 단위 고정 |
-| 라이브러리 | 전역 설치, 충돌 잦음 | 프로젝트별 격리 |
-| 자동완성 | 약함 | VS Code C/C++ 수준 |
-| Git 연동 | 별도 | 편집기에 내장 |
-| OS 차이 | 설정이 각자 다름 | 설정 파일이 저장소에 포함 |
-
-핵심은 **`platformio.ini` 한 파일이 저장소에 들어 있다는 것**입니다.
-누가 어떤 OS에서 clone 하든 같은 컴파일러, 같은 코어, 같은 라이브러리 버전을 씁니다.
-
----
-
-## 6. 문제가 생기면
-
-1. 먼저 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) 에서 **증상**으로 찾아보세요.
-2. 그래도 안 되면 조교에게 문의할 때 아래를 **그대로 복사**해서 보내주세요.
-   - 사용 OS와 버전
-   - `doctor` 스크립트 실행 결과 전체
-   - VS Code 하단 터미널의 빨간 오류 메시지 전체 (일부 말고 전체)
+- [UART 프로토콜 명세서](docs/protocol.md)
+- [프로젝트 문서 (회로 · 핀표 · 전원 · 코드 구조 · 사용 설명서)](docs/PROJECT.md)
+- [3D 모델](hardware/README.md)
